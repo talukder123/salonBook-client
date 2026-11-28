@@ -60,7 +60,7 @@ const EditServiceModal = ({
             }
 
             const response = await fetch(
-                `http://localhost:5000/services/${service._id}`,
+                `${process.env.NEXT_PUBLIC_API_URL}/services/${service._id}`,
                 {
                     method: 'PATCH',
                     headers: {

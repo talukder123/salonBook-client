@@ -21,7 +21,7 @@ const CheckJWT = () => {
 
       // Step 2: Send JWT to backend
       const response = await fetch(
-        "http://localhost:5000/admin-test",
+        `${process.env.NEXT_PUBLIC_API_URL}/admin-test`,
         {
           method: "GET",
           headers: {
