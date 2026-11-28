@@ -13,8 +13,8 @@ import {
 import EditServiceModal from './services/EditServiceModal';
 import DeleteConfirmModal from './services/DeleteConfirmModal';
 import { toast } from 'sonner';
-
 import { useRouter } from 'next/navigation';
+import { authClient } from '@/lib/auth-client';
 
 export interface IService {
     _id: string;
@@ -41,7 +41,20 @@ const ManageServices = ({ services }: ManageServicesProps) => {
 
     const [selectedDeleteService, setSelectedDeleteService] =
         useState<IService | null>(null);
+
     const [deleteLoading, setDeleteLoading] = useState(false);
+    const [statusLoading, setStatusLoading] = useState<string | null>(null);
+
+    // Get JWT Token
+    const getToken = async () => {
+        const { data, error } = await authClient.token();
+
+        if (error || !data?.token) {
+            throw new Error('Authentication failed. Please login again.');
+        }
+
+        return data.token;
+    };
 
     const handleEditBtn = (service: IService) => {
         setSelectedService(service);
@@ -58,16 +71,22 @@ const ManageServices = ({ services }: ManageServicesProps) => {
         (service) => service.status === 'inactive'
     ).length;
 
+    // Delete Service
     const handleDelete = async () => {
         if (!selectedDeleteService) return;
 
         try {
             setDeleteLoading(true);
 
+            const token = await getToken();
+
             const response = await fetch(
                 `http://localhost:5000/services/${selectedDeleteService._id}`,
                 {
-                    method: 'DELETE'
+                    method: 'DELETE',
+                    headers: {
+                        Authorization: `Bearer ${token}`
+                    }
                 }
             );
 
@@ -90,22 +109,29 @@ const ManageServices = ({ services }: ManageServicesProps) => {
                     ? error.message
                     : 'Something went wrong.'
             });
+
         } finally {
             setDeleteLoading(false);
         }
     };
 
+    // Activate / Deactivate Service
     const handleToggleStatus = async (service: IService) => {
         const newStatus =
             service.status === 'active' ? 'inactive' : 'active';
 
         try {
+            setStatusLoading(service._id);
+
+            const token = await getToken();
+
             const response = await fetch(
                 `http://localhost:5000/services/${service._id}`,
                 {
                     method: 'PATCH',
                     headers: {
                         'Content-Type': 'application/json',
+                        Authorization: `Bearer ${token}`
                     },
                     body: JSON.stringify({
                         status: newStatus,
@@ -131,9 +157,11 @@ const ManageServices = ({ services }: ManageServicesProps) => {
                     ? error.message
                     : 'Something went wrong.',
             });
+
+        } finally {
+            setStatusLoading(null);
         }
     };
-
 
     return (
         <div className="space-y-7 p-4 md:p-6 lg:p-8">
@@ -290,10 +318,11 @@ const ManageServices = ({ services }: ManageServicesProps) => {
                                         {/* Status */}
                                         <td className="px-5 py-4">
                                             <span
-                                                className={`inline-block px-3 py-1 text-xs font-medium ${service.status === 'active'
-                                                    ? 'bg-green-100 text-green-700'
-                                                    : 'bg-red-100 text-red-700'
-                                                    }`}
+                                                className={`inline-block px-3 py-1 text-xs font-medium ${
+                                                    service.status === 'active'
+                                                        ? 'bg-green-100 text-green-700'
+                                                        : 'bg-red-100 text-red-700'
+                                                }`}
                                             >
                                                 {service.status === 'active'
                                                     ? 'Active'
@@ -302,7 +331,6 @@ const ManageServices = ({ services }: ManageServicesProps) => {
                                         </td>
 
                                         {/* Actions */}
-                                        {/* Actions */}
                                         <td className="px-5 py-4">
                                             <div className="flex items-center justify-center gap-4">
 
@@ -310,7 +338,7 @@ const ManageServices = ({ services }: ManageServicesProps) => {
                                                 <button
                                                     type="button"
                                                     onClick={() => handleEditBtn(service)}
-                                                    className="flex items-center cursor-pointer gap-2 border border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 transition hover:border-[#0B1F54] hover:text-[#0B1F54]"
+                                                    className="flex cursor-pointer items-center gap-2 border border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 transition hover:border-[#0B1F54] hover:text-[#0B1F54]"
                                                 >
                                                     <Pencil size={16} />
                                                     Edit
@@ -320,29 +348,34 @@ const ManageServices = ({ services }: ManageServicesProps) => {
                                                 <button
                                                     type="button"
                                                     onClick={() => handleToggleStatus(service)}
+                                                    disabled={statusLoading === service._id}
                                                     title={
                                                         service.status === 'active'
                                                             ? 'Deactivate Service'
                                                             : 'Activate Service'
                                                     }
-                                                    className={`flex items-center gap-2 text-sm cursor-pointer font-medium transition ${service.status === 'active'
-                                                        ? 'text-gray-700 hover:text-amber-600'
-                                                        : 'text-green-600 hover:text-green-700'
-                                                        }`}
+                                                    className={`flex cursor-pointer items-center gap-2 text-sm font-medium transition disabled:cursor-not-allowed disabled:opacity-50 ${
+                                                        service.status === 'active'
+                                                            ? 'text-gray-700 hover:text-amber-600'
+                                                            : 'text-green-600 hover:text-green-700'
+                                                    }`}
                                                 >
                                                     <Power size={18} />
 
-                                                    {service.status === 'active'
-                                                        ? 'Deactivate'
-                                                        : 'Activate'}
+                                                    {statusLoading === service._id
+                                                        ? 'Updating...'
+                                                        : service.status === 'active'
+                                                            ? 'Deactivate'
+                                                            : 'Activate'}
                                                 </button>
 
                                                 {/* Delete */}
                                                 <button
                                                     type="button"
                                                     onClick={() => setSelectedDeleteService(service)}
+                                                    disabled={deleteLoading}
                                                     title="Delete Service"
-                                                    className="p-2 text-red-500 transition cursor-pointer hover:text-red-700"
+                                                    className="cursor-pointer p-2 text-red-500 transition hover:text-red-700 disabled:opacity-50"
                                                 >
                                                     <Trash2 size={18} />
                                                 </button>
@@ -376,13 +409,19 @@ const ManageServices = ({ services }: ManageServicesProps) => {
 
             </div>
 
+            {/* Edit Modal */}
             {isEditModalOpen && selectedService && (
                 <EditServiceModal
                     service={selectedService}
-                    onClose={() => setIsEditModalOpen(false)}
+                    onClose={() => {
+                        setIsEditModalOpen(false);
+                        setSelectedService(null);
+                        router.refresh();
+                    }}
                 />
             )}
 
+            {/* Delete Confirmation Modal */}
             {selectedDeleteService && (
                 <DeleteConfirmModal
                     serviceName={selectedDeleteService.serviceName}

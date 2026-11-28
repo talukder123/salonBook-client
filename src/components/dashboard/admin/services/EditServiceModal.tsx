@@ -6,6 +6,8 @@ import { X, Save, Loader2 } from 'lucide-react';
 import { IService } from '../../../../../type/service';
 import { toast } from 'sonner';
 
+import { authClient } from '@/lib/auth-client';
+
 interface EditServiceModalProps {
     service: IService;
     onClose: () => void;
@@ -43,27 +45,33 @@ const EditServiceModal = ({
         }));
     };
 
+
     const handleUpdate = async (e: React.FormEvent<HTMLFormElement>) => {
         e.preventDefault();
 
         try {
             setLoading(true);
 
+            // Get JWT Token
+            const { data, error } = await authClient.token();
+
+            if (error || !data?.token) {
+                throw new Error('Authentication failed. Please login again.');
+            }
+
             const response = await fetch(
                 `http://localhost:5000/services/${service._id}`,
                 {
                     method: 'PATCH',
                     headers: {
-                        'Content-Type': 'application/json'
+                        'Content-Type': 'application/json',
+                        Authorization: `Bearer ${data.token}`
                     },
                     body: JSON.stringify(formData)
                 }
             );
 
             const result = await response.json();
-
-            console.log('PATCH Status:', response.status);
-            console.log('PATCH Response:', result);
 
             if (!response.ok) {
                 throw new Error(result.message || 'Failed to update service');
@@ -77,15 +85,18 @@ const EditServiceModal = ({
 
         } catch (error) {
             console.error('Update failed:', error);
-            alert(
+
+            toast.error(
                 error instanceof Error
                     ? error.message
                     : 'Something went wrong'
             );
+
         } finally {
             setLoading(false);
         }
     };
+
 
     return (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">

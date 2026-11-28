@@ -4,6 +4,7 @@
 import { useState, useRef, type FormEvent } from "react";
 import ImageUpload from "./imageUpload";
 import uploadImage from "@/lib/imgbb";
+import { authClient } from "@/lib/auth-client";
 import { toast } from "sonner";
 
 const categories = [
@@ -26,10 +27,8 @@ const AddServiceForm = () => {
   const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
 
-    // Prevent multiple submissions
     if (isSubmitting.current) return;
 
-    // Image validation
     if (!image) {
       toast.error("Image Required", {
         description: "Please select a service image.",
@@ -52,23 +51,38 @@ const AddServiceForm = () => {
     };
 
     try {
-      // 1. Upload image to ImgBB
+      // 1. Get JWT token from Better Auth
+      const { data: tokenData, error: tokenError } =
+        await authClient.token();
+
+      if (tokenError || !tokenData?.token) {
+        throw new Error("Authentication failed. Please login again.");
+      }
+
+      const token = tokenData.token;
+
+      // 2. Upload image to ImgBB
       const imageUrl = await uploadImage(image);
 
-      // 2. Prepare service data
+      if (!imageUrl) {
+        throw new Error("Image upload failed. Please try again.");
+      }
+
+      // 3. Prepare service data
       const serviceData = {
         ...serviceInfo,
         image: imageUrl,
         status: "active",
       };
 
-      // 3. Send data to backend
+      // 4. Send request with JWT
       const res = await fetch(
         `${process.env.NEXT_PUBLIC_API_URL}/services`,
         {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
           },
           body: JSON.stringify(serviceData),
         }
@@ -76,7 +90,7 @@ const AddServiceForm = () => {
 
       const data = await res.json();
 
-      // 4. Duplicate service handling
+      // 5. Handle duplicate service
       if (res.status === 409) {
         toast.error("Already Added!", {
           description: "This service already exists.",
@@ -84,17 +98,17 @@ const AddServiceForm = () => {
         return;
       }
 
-      // 5. Other error handling
+      // 6. Handle other errors
       if (!res.ok) {
-        throw new Error(data.message || "Failed to add service");
+        throw new Error(data.message || "Failed to add service.");
       }
 
-      // 6. Success notification
+      // 7. Success notification
       toast.success("Service Added", {
         description: "Your new service has been added successfully.",
       });
 
-      // 7. Clear form and image preview
+      // 8. Reset form
       form.reset();
       setImage(null);
       setImageUploadKey((prev) => prev + 1);
@@ -109,7 +123,6 @@ const AddServiceForm = () => {
             : "Failed to add service.",
       });
     } finally {
-      // 8. Reset loading and submission state
       isSubmitting.current = false;
       setLoading(false);
     }
