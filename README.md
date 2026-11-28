@@ -2,6 +2,13 @@
 
 SalonBook is a full-stack salon appointment booking platform that connects customers with salon services through a simple and convenient digital experience. It provides separate functionalities for customers and administrators to manage appointments, services, and payments.
 
+## 🌐 Live Website
+
+Visit the live SalonBook application:
+
+[Visit Now](https://saloonbook-client-zeta.vercel.app/)
+
+
 ## 👥 System Actors
 
 ### 1. Customer
