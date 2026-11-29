@@ -1,9 +1,11 @@
+
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect, useRef } from "react";
 import Image from "next/image";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, usePathname } from "next/navigation";
+
 import {
   Menu,
   X,
@@ -14,6 +16,7 @@ import {
 } from "lucide-react";
 
 import { authClient } from "@/lib/auth-client";
+import { toast } from "sonner";
 
 import {
   Avatar,
@@ -70,7 +73,6 @@ const ProfileDropdown = ({ user }: ProfileDropdownProps) => {
 
   return (
     <Popover open={profileOpen} onOpenChange={setProfileOpen}>
-      {/* Profile Trigger */}
       <PopoverTrigger
         render={
           <button
@@ -104,14 +106,12 @@ const ProfileDropdown = ({ user }: ProfileDropdownProps) => {
         Open Profile
       </PopoverTrigger>
 
-      {/* Profile Dropdown Content */}
       <PopoverContent
         align="end"
         sideOffset={12}
         className="w-[290px] overflow-hidden rounded-none border border-gray-200 bg-white p-2.5 shadow-lg dark:border-zinc-700 dark:bg-zinc-900"
       >
         <div className="space-y-2">
-          {/* User Information */}
           <PopoverHeader className="flex flex-row items-center gap-3 bg-gray-50 px-3 py-3 dark:bg-zinc-800">
             <Avatar className="h-11 w-11 shrink-0 rounded-full border-0 ring-0">
               <AvatarImage
@@ -136,9 +136,7 @@ const ProfileDropdown = ({ user }: ProfileDropdownProps) => {
             </div>
           </PopoverHeader>
 
-          {/* Navigation Items */}
           <div className="space-y-1">
-            {/* Dashboard */}
             <Link
               href={dashboardHref}
               onClick={() => setProfileOpen(false)}
@@ -148,7 +146,6 @@ const ProfileDropdown = ({ user }: ProfileDropdownProps) => {
               <span>Dashboard</span>
             </Link>
 
-            {/* Manage Profile */}
             <Link
               href={profileHref}
               onClick={() => setProfileOpen(false)}
@@ -159,7 +156,6 @@ const ProfileDropdown = ({ user }: ProfileDropdownProps) => {
             </Link>
           </div>
 
-          {/* Logout */}
           <div className="pt-1">
             <Separator className="mb-2 bg-gray-200 dark:bg-zinc-700" />
 
@@ -182,8 +178,39 @@ const ProfileDropdown = ({ user }: ProfileDropdownProps) => {
 const Navbar = () => {
   const [isOpen, setIsOpen] = useState(false);
 
+  const router = useRouter();
+  const pathname = usePathname();
+
+  const blockedToastHandled = useRef(false);
+
   const { data: session, isPending } = authClient.useSession();
   const user = session?.user;
+
+  // Handle blocked user notification
+  useEffect(() => {
+    const currentUrl = new URL(window.location.href);
+
+    const isBlocked =
+      currentUrl.searchParams.get("blocked") === "true";
+
+    if (!isBlocked) {
+      blockedToastHandled.current = false;
+      return;
+    }
+
+    if (blockedToastHandled.current) return;
+
+    blockedToastHandled.current = true;
+
+    toast.error("Your account has been blocked.");
+
+    currentUrl.searchParams.delete("blocked");
+
+    router.replace(
+      `${currentUrl.pathname}${currentUrl.search}${currentUrl.hash}`,
+      { scroll: false }
+    );
+  }, [pathname, router]);
 
   const navLinks = [
     { name: "Home", href: "/" },

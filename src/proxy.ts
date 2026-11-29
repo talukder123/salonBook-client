@@ -1,6 +1,7 @@
 
 import { NextRequest, NextResponse } from "next/server";
-import { auth } from "@/lib/auth";
+import { ObjectId } from "mongodb";
+import { auth, db } from "@/lib/auth";
 
 type UserRole = "admin" | "user";
 
@@ -15,25 +16,29 @@ const isRoute = (pathname: string, route: string) => {
   return pathname === route || pathname.startsWith(`${route}/`);
 };
 
+const isServiceDetailsRoute = (pathname: string) => {
+  return (
+    isRoute(pathname, SERVICE_DETAILS_ROUTE) &&
+    pathname.split("/").filter(Boolean).length === 2
+  );
+};
+
 const getDashboardUrl = (role: UserRole) => {
   return role === "admin"
-    ? "/dashboard/admin"
-    : "/dashboard/user";
+    ? ADMIN_ROUTE
+    : CUSTOMER_ROUTE;
 };
 
 // Check role-based route access
 const hasRouteAccess = (pathname: string, role: UserRole) => {
-  // Admin routes
   if (isRoute(pathname, ADMIN_ROUTE)) {
     return role === "admin";
   }
 
-  // Customer-specific routes
   if (isRoute(pathname, CUSTOMER_ROUTE)) {
     return role === "user";
   }
 
-  // General dashboard routes
   if (isRoute(pathname, DASHBOARD_ROUTE)) {
     return role === "user";
   }
@@ -52,7 +57,6 @@ const getSafeCallbackUrl = (
   try {
     const url = new URL(callbackUrl, requestUrl);
 
-    // Prevent external redirects
     if (
       url.origin !== new URL(requestUrl).origin ||
       !callbackUrl.startsWith("/") ||
@@ -62,7 +66,6 @@ const getSafeCallbackUrl = (
       return null;
     }
 
-    // Prevent redirect loops
     if (
       isRoute(url.pathname, "/sign-in") ||
       isRoute(url.pathname, "/sign-up") ||
@@ -71,12 +74,10 @@ const getSafeCallbackUrl = (
       return null;
     }
 
-    // Prevent unauthorized callback redirects
     if (!hasRouteAccess(url.pathname, role)) {
       return null;
     }
 
-    // Redirect customer dashboard root to existing customer route
     if (url.pathname === DASHBOARD_ROUTE && role === "user") {
       return CUSTOMER_ROUTE + url.search + url.hash;
     }
@@ -92,16 +93,12 @@ export async function proxy(request: NextRequest) {
 
   const isAuthRoute = AUTH_ROUTES.includes(pathname);
 
-  // Protect all dashboard routes
   const isDashboardRoute = isRoute(pathname, DASHBOARD_ROUTE);
 
-  // Protect only /services/[id]
-  const isServiceDetailsRoute =
-    isRoute(pathname, SERVICE_DETAILS_ROUTE) &&
-    pathname.split("/").filter(Boolean).length === 2;
+  const isPrivateServiceDetails = isServiceDetailsRoute(pathname);
 
   const isPrivateRoute =
-    isDashboardRoute || isServiceDetailsRoute;
+    isDashboardRoute || isPrivateServiceDetails;
 
   // Allow unrelated public routes
   if (!isAuthRoute && !isPrivateRoute) {
@@ -148,13 +145,53 @@ export async function proxy(request: NextRequest) {
     return NextResponse.next();
   }
 
-  // Authenticated user information
-  const user = session.user as typeof session.user & {
-    role?: string;
-    isBlocked?: boolean;
-  };
+  const user = session.user;
 
-  const role = user.role;
+  let role = user.role as string;
+  let isBlocked = false;
+
+  // Get latest user status directly from MongoDB
+  if (isPrivateRoute) {
+    try {
+      if (!ObjectId.isValid(user.id)) {
+        return NextResponse.redirect(
+          new URL("/sign-in", request.url)
+        );
+      }
+
+      const latestUser = await db.collection("user").findOne(
+        {
+          _id: new ObjectId(user.id),
+        },
+        {
+          projection: {
+            role: 1,
+            isBlocked: 1,
+          },
+        }
+      );
+
+      if (!latestUser) {
+        return NextResponse.redirect(
+          new URL("/sign-in", request.url)
+        );
+      }
+
+      role = latestUser.role;
+      isBlocked = latestUser.isBlocked === true;
+
+    } catch (error) {
+      console.error("Latest user status check failed:", error);
+
+      return NextResponse.json(
+        {
+          success: false,
+          message: "Unable to verify account status. Please try again.",
+        },
+        { status: 503 }
+      );
+    }
+  }
 
   // Validate role
   if (role !== "admin" && role !== "user") {
@@ -167,23 +204,43 @@ export async function proxy(request: NextRequest) {
     return NextResponse.next();
   }
 
-  const userRole: UserRole = role;
+  const userRole: UserRole = role as UserRole;
 
   // Blocked users cannot access private routes
-  if (user.isBlocked === true && isPrivateRoute) {
-    const signInUrl = new URL("/sign-in", request.url);
+  if (isBlocked && isPrivateRoute) {
+    const referer = request.headers.get("referer");
 
-    signInUrl.searchParams.set("error", "blocked");
+    let returnUrl = new URL("/", request.url);
 
-    return NextResponse.redirect(signInUrl);
+    if (referer) {
+      try {
+        const previousUrl = new URL(referer);
+
+        const isPreviousPrivateRoute =
+          isRoute(previousUrl.pathname, DASHBOARD_ROUTE) ||
+          isServiceDetailsRoute(previousUrl.pathname);
+
+        const isSafeReturnUrl =
+          previousUrl.origin === request.nextUrl.origin &&
+          !isPreviousPrivateRoute &&
+          !AUTH_ROUTES.includes(previousUrl.pathname) &&
+          !isRoute(previousUrl.pathname, "/forbidden");
+
+        if (isSafeReturnUrl) {
+          returnUrl = previousUrl;
+        }
+      } catch {
+        // Use home page as fallback
+      }
+    }
+
+    returnUrl.searchParams.set("blocked", "true");
+
+    return NextResponse.redirect(returnUrl);
   }
 
   // Redirect authenticated users away from auth pages
   if (isAuthRoute) {
-    if (user.isBlocked === true) {
-      return NextResponse.next();
-    }
-
     const callbackUrl = getSafeCallbackUrl(
       request.nextUrl.searchParams.get("callbackUrl"),
       request.url,

@@ -28,7 +28,7 @@ if (!globalForMongo.mongoClientPromise) {
 
 await globalForMongo.mongoClientPromise;
 
-const db = client.db("salonBook");
+export const db = client.db("salonBook");
 
 export const auth = betterAuth({
     plugins: [
